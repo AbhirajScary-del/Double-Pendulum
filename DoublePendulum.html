@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chaotic Double Pendulum Simulation</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --panel-bg: rgba(18, 24, 38, 0.95);
+      --border: #233048;
+      --accent1: #38bdf8;
+      --accent2: #f43f5e;
+      --text: #f1f5f9;
+      --text-dim: #94a3b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      user-select: none;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* Simulation Viewport */
+    #sim-container {
+      flex: 1;
+      position: relative;
+      height: 100%;
+      background: radial-gradient(circle at center, #151d30 0%, #080b12 100%);
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+
+    canvas:active {
+      cursor: grabbing;
+    }
+
+    /* Floating UI Overlay for Energy & Status */
+    .hud {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      background: var(--panel-bg);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 18px;
+      font-size: 0.85rem;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 220px;
+    }
+
+    .hud-title {
+      font-weight: 700;
+      color: var(--accent1);
+      margin-bottom: 2px;
+      font-size: 0.95rem;
+    }
+
+    .hud-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .hud-val {
+      font-family: 'Courier New', Courier, monospace;
+      font-weight: 600;
+    }
+
+    .energy-bar-wrap {
+      width: 100%;
+      height: 6px;
+      background: #1e293b;
+      border-radius: 3px;
+      overflow: hidden;
+      display: flex;
+      margin-top: 4px;
+    }
+
+    .bar-ke {
+      background: var(--accent2);
+      height: 100%;
+      transition: width 0.05s linear;
+    }
+
+    .bar-pe {
+      background: var(--accent1);
+      height: 100%;
+      transition: width 0.05s linear;
+    }
+
+    /* Sidebar Controls */
+    #sidebar {
+      width: 340px;
+      height: 100%;
+      background: var(--panel-bg);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      padding: 20px;
+      overflow-y: auto;
+      box-shadow: -4px 0 24px rgba(0, 0, 0, 0.4);
+    }
+
+    h2 {
+      font-size: 1.2rem;
+      color: var(--text);
+      letter-spacing: -0.3px;
+    }
+
+    .subtitle {
+      font-size: 0.75rem;
+      color: var(--text-dim);
+      margin-top: -12px;
+      margin-bottom: 6px;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    button {
+      background: #1e293b;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      flex: 1;
+      transition: all 0.2s ease;
+    }
+
+    button:hover {
+      background: #334155;
+      border-color: #475569;
+    }
+
+    button.primary {
+      background: var(--accent1);
+      color: #0b0f19;
+      border-color: var(--accent1);
+    }
+
+    button.primary:hover {
+      background: #0284c7;
+    }
+
+    .control-card {
+      background: rgba(15, 23, 42, 0.6);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .card-title {
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-dim);
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .label-wrap {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.8rem;
+    }
+
+    .label-wrap span:last-child {
+      color: var(--accent1);
+      font-family: monospace;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent1);
+      cursor: pointer;
+    }
+
+    .footer-help {
+      font-size: 0.75rem;
+      color: var(--text-dim);
+      line-height: 1.4;
+      background: rgba(0,0,0,0.2);
+      padding: 10px;
+      border-radius: 6px;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="sim-container">
+    <canvas id="canvas"></canvas>
+    
+    <!-- Real-time HUD -->
+    <div class="hud">
+      <div class="hud-title">System Metrics</div>
+      <div class="hud-row">
+        <span>Kinetic Energy ($T$):</span>
+        <span class="hud-val" id="ke-val">0.00 J</span>
+      </div>
+      <div class="hud-row">
+        <span>Potential Energy ($V$):</span>
+        <span class="hud-val" id="pe-val">0.00 J</span>
+      </div>
+      <div class="hud-row">
+        <span>Total Energy ($E$):</span>
+        <span class="hud-val" id="e-val" style="color:var(--accent1)">0.00 J</span>
+      </div>
+      <div class="hud-row">
+        <span>$\Delta E$ Drift:</span>
+        <span class="hud-val" id="drift-val">0.000%</span>
+      </div>
+      <div class="energy-bar-wrap" title="Red: Kinetic, Blue: Potential">
+        <div class="bar-ke" id="bar-ke" style="width: 50%;"></div>
+        <div class="bar-pe" id="bar-pe" style="width: 50%;"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="sidebar">
+    <div>
+      <h2>Double Pendulum</h2>
+      <p class="subtitle">Runge-Kutta 4th Order Chaos Sandbox</p>
+    </div>
+
+    <!-- Actions -->
+    <div class="btn-row">
+      <button id="playPauseBtn" class="primary">Start</button>
+      <button id="resetBtn">Reset</button>
+      <button id="clearTrailBtn">Clear Trail</button>
+    </div>
+
+    <!-- Arm 1 Controls -->
+    <div class="control-card">
+      <div class="card-title" style="color: #38bdf8;">Rod 1 (Upper Arm)</div>
+      
+      <div class="form-group">
+        <div class="label-wrap">
+          <span>Length ($l_1$)</span>
+          <span id="l1-display">150 px</span>
+        </div>
+        <input type="range" id="l1-input" min="50" max="250" value="150" />
+      </div>
+
+      <div class="form-group">
+        <div class="label-wrap">
+          <span>Mass ($m_1$)</span>
+          <span id="m1-display">15 kg</span>
+        </div>
+        <input type="range" id="m1-input" min="2" max="50" value="15" />
+      </div>
+
+      <div class="form-group">
+        <div class="label-wrap">
+          <span>Initial Angle ($\theta_1$)</span>
+          <span id="theta1-display">90°</span>
+        </div>
+        <input type="range" id="theta1-input" min="-180" max="180" value="90" />
+      </div>
+    </div>
+
+    <!-- Arm 2 Controls -->
+    <div class="control-card">
+      <div class="card-title" style="color: #f43f5e;">Rod 2 (Lower Arm)</div>
+      
+      <div class="form-group">
+        <div class="label-wrap">
+          <span>Length ($l_2$)</span>
+          <span id="l2-display">150 px</span>
+        </div>
+        <input type="range" id="l2-input" min="50" max="250" value="150" />
+      </div>
+
+      <div class="form-group">
+        <div class="label-wrap">
+          <span>Mass ($m_2$)</span>
+          <span id="m2-display">15 kg</span>
+        </div>
+        <input type="range" id="m2-input" min="2" max="50" value="15" />
+      </div>
+
+      <div class="form-group">
+        <div class="label-wrap">
+          <span>Initial Angle ($\theta_2$)</span>
+          <span id="theta2-display">90°</span>
+        </div>
+        <input type="range" id="theta2-input" min="-180" max="180" value="90" />
+      </div>
+    </div>
+
+    <!-- Physics & Integration Parameters -->
+    <div class="control-card">
+      <div class="card-title">Environment & Speed</div>
+      
+      <div class="form-group">
+        <div class="label-wrap">
+          <span>Gravity ($g$)</span>
+          <span id="g-display">9.81 m/s²</span>
+        </div>
+        <input type="range" id="g-input" min="0" max="25" step="0.1" value="9.81" />
+      </div>
+
+      <div class="form-group">
+        <div class="label-wrap">
+          <span>Sim Speed ($\times$ Realtime)</span>
+          <span id="speed-display">1.0x</span>
+        </div>
+        <input type="range" id="speed-input" min="0.1" max="3" step="0.1" value="1.0" />
+      </div>
+
+      <div class="form-group">
+        <div class="label-wrap">
+          <span>Trail Length</span>
+          <span id="trail-display">1000 pts</span>
+        </div>
+        <input type="range" id="trail-input" min="100" max="3000" step="50" value="1000" />
+      </div>
+    </div>
+
+    <div class="footer-help">
+      <strong>Mouse Interactivity:</strong> Drag either the cyan or magenta bob with your mouse while paused or running to dynamically position the pendulum.
+    </div>
+  </div>
+
+  <script>
+    // --- Canvas Setup ---
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    function resizeCanvas() {
+      const container = document.getElementById('sim-container');
+      canvas.width = container.clientWidth;
+      canvas.height = container.clientHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // --- Physical State & Parameters ---
+    const state = {
+      // Configuration
+      l1: 150,
+      l2: 150,
+      m1: 15,
+      m2: 15,
+      g: 9.81 * 100, // Scale gravity for pixel coordinates
+      
+      // Dynamic Variables: [theta1, omega1, theta2, omega2]
+      theta1: Math.PI / 2,
+      omega1: 0,
+      theta2: Math.PI / 2,
+      omega2: 0,
+
+      // Energy Reference
+      initialEnergy: null,
+
+      // Simulation Settings
+      isRunning: false,
+      speed: 1.0,
+      maxTrailLength: 1000
+    };
+
+    let trail = []; // Stores {x, y, alpha} for bob 2
+
+    // --- Lagrange Equations of Motion Derivatives ---
+    // Computes angular accelerations (alpha1, alpha2) given current angles and angular velocities
+    function getDerivatives(t1, w1, t2, w2, params) {
+      const { l1, l2, m1, m2, g } = params;
+      const delta = t1 - t2;
+
+      // Common denominators
+      const d1 = l1 * (2 * m1 + m2 - m2 * Math.cos(2 * t1 - 2 * t2));
+      const d2 = l2 * (2 * m1 + m2 - m2 * Math.cos(2 * t1 - 2 * t2));
+
+      // Numerator for theta1 acceleration
+      const num1 = -g * (2 * m1 + m2) * Math.sin(t1) 
+                   - m2 * g * Math.sin(t1 - 2 * t2) 
+                   - 2 * Math.sin(delta) * m2 * (w2 * w2 * l2 + w1 * w1 * l1 * Math.cos(delta));
+      const alpha1 = num1 / d1;
+
+      // Numerator for theta2 acceleration
+      const num2 = 2 * Math.sin(delta) * (
+                    w1 * w1 * l1 * (m1 + m2) +
+                    g * (m1 + m2) * Math.cos(t1) +
+                    w2 * w2 * l2 * m2 * Math.cos(delta)
+                   );
+      const alpha2 = num2 / d2;
+
+      return [w1, alpha1, w2, alpha2];
+    }
+
+    // --- 4th Order Runge-Kutta (RK4) Integrator ---
+    function rk4Step(dt) {
+      const { theta1, omega1, theta2, omega2 } = state;
+
+      // k1
+      const [dw1_k1, da1_k1, dw2_k1, da2_k1] = getDerivatives(theta1, omega1, theta2, omega2, state);
+
+      // k2
+      const t1_k2 = theta1 + 0.5 * dt * dw1_k1;
+      const w1_k2 = omega1 + 0.5 * dt * da1_k1;
+      const t2_k2 = theta2 + 0.5 * dt * dw2_k1;
+      const w2_k2 = omega2 + 0.5 * dt * da2_k1;
+      const [dw1_k2, da1_k2, dw2_k2, da2_k2] = getDerivatives(t1_k2, w1_k2, t2_k2, w2_k2, state);
+
+      // k3
+      const t1_k3 = theta1 + 0.5 * dt * dw1_k2;
+      const w1_k3 = omega1 + 0.5 * dt * da1_k2;
+      const t2_k3 = theta2 + 0.5 * dt * dw2_k2;
+      const w2_k3 = omega2 + 0.5 * dt * da2_k2;
+      const [dw1_k3, da1_k3, dw2_k3, da2_k3] = getDerivatives(t1_k3, w1_k3, t2_k3, w2_k3, state);
+
+      // k4
+      const t1_k4 = theta1 + dt * dw1_k3;
+      const w1_k4 = omega1 + dt * da1_k3;
+      const t2_k4 = theta2 + dt * dw2_k3;
+      const w2_k4 = omega2 + dt * da2_k3;
+      const [dw1_k4, da1_k4, dw2_k4, da2_k4] = getDerivatives(t1_k4, w1_k4, t2_k4, w2_k4, state);
+
+      // Update State
+      state.theta1 += (dt / 6) * (dw1_k1 + 2 * dw1_k2 + 2 * dw1_k3 + dw1_k4);
+      state.omega1 += (dt / 6) * (da1_k1 + 2 * da1_k2 + 2 * da1_k3 + da1_k4);
+      state.theta2 += (dt / 6) * (dw2_k1 + 2 * dw2_k2 + 2 * dw2_k3 + dw2_k4);
+      state.omega2 += (dt / 6) * (da2_k1 + 2 * da2_k2 + 2 * da2_k3 + da2_k4);
+    }
+
+    // --- Energy Sanity Check ---
+    function calculateEnergy() {
+      const { l1, l2, m1, m2, g, theta1, theta2, omega1, omega2 } = state;
+      
+      // Positions
+      const y1 = -l1 * Math.cos(theta1);
+      const y2 = y1 - l2 * Math.cos(theta2);
+
+      // Kinetic Energy (T)
+      const v1_sq = (l1 * omega1) ** 2;
+      const v2_sq = (l1 * omega1) ** 2 + (l2 * omega2) ** 2 + 2 * l1 * l2 * omega1 * omega2 * Math.cos(theta1 - theta2);
+      const ke = 0.5 * m1 * v1_sq + 0.5 * m2 * v2_sq;
+
+      // Potential Energy (V) (Zero reference at origin)
+      const pe = m1 * g * y1 + m2 * g * y2;
+
+      // Normalize down to realistic Joule magnitude for UI display
+      const scale = 1 / 10000;
+      return { ke: ke * scale, pe: pe * scale, total: (ke + pe) * scale };
+    }
+
+    // --- Update Kinematics & Positions ---
+    function getPositions() {
+      const originX = canvas.width / 2;
+      const originY = canvas.height * 0.38;
+
+      const x1 = originX + state.l1 * Math.sin(state.theta1);
+      const y1 = originY + state.l1 * Math.cos(state.theta1);
+
+      const x2 = x1 + state.l2 * Math.sin(state.theta2);
+      const y2 = y1 + state.l2 * Math.cos(state.theta2);
+
+      return { originX, originY, x1, y1, x2, y2 };
+    }
+
+    // --- Drag & Drop Interaction ---
+    let draggedBob = null; // 1, 2, or null
+
+    function getMousePos(e) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top
+      };
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+      const { x, y } = getMousePos(e);
+      const pos = getPositions();
+
+      const r1 = 8 + Math.sqrt(state.m1) * 2;
+      const r2 = 8 + Math.sqrt(state.m2) * 2;
+
+      const dist1 = Math.hypot(x - pos.x1, y - pos.y1);
+      const dist2 = Math.hypot(x - pos.x2, y - pos.y2);
+
+      if (dist2 < r2 + 10) {
+        draggedBob = 2;
+      } else if (dist1 < r1 + 10) {
+        draggedBob = 1;
+      }
+
+      if (draggedBob) {
+        state.omega1 = 0;
+        state.omega2 = 0;
+      }
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!draggedBob) return;
+      const { x, y } = getMousePos(e);
+      const pos = getPositions();
+
+      if (draggedBob === 1) {
+        const dx = x - pos.originX;
+        const dy = y - pos.originY;
+        state.theta1 = Math.atan2(dx, dy);
+        state.omega1 = 0;
+      } else if (draggedBob === 2) {
+        const dx = x - pos.x1;
+        const dy = y - pos.y1;
+        state.theta2 = Math.atan2(dx, dy);
+        state.omega2 = 0;
+      }
+
+      state.initialEnergy = calculateEnergy().total;
+      updateUIElements();
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (draggedBob) {
+        draggedBob = null;
+        state.initialEnergy = calculateEnergy().total;
+      }
+    });
+
+    // --- Rendering Pipeline ---
+    function render() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const pos = getPositions();
+
+      // 1. Draw Second Bob Trail
+      if (trail.length > 1) {
+        for (let i = 0; i < trail.length - 1; i++) {
+          const p1 = trail[i];
+          const p2 = trail[i + 1];
+          const alpha = (i / trail.length);
+
+          ctx.beginPath();
+          ctx.moveTo(p1.x, p1.y);
+          ctx.lineTo(p2.x, p2.y);
+          ctx.strokeStyle = `rgba(244, 63, 94, ${alpha * 0.8})`;
+          ctx.lineWidth = 2 * alpha + 0.5;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+        }
+      }
+
+      // 2. Draw Rods
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#64748b';
+
+      // Rod 1
+      ctx.beginPath();
+      ctx.moveTo(pos.originX, pos.originY);
+      ctx.lineTo(pos.x1, pos.y1);
+      ctx.stroke();
+
+      // Rod 2
+      ctx.beginPath();
+      ctx.moveTo(pos.x1, pos.y1);
+      ctx.lineTo(pos.x2, pos.y2);
+      ctx.stroke();
+
+      // 3. Draw Origin Pivot
+      ctx.fillStyle = '#94a3b8';
+      ctx.beginPath();
+      ctx.arc(pos.originX, pos.originY, 6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 4. Draw Bob 1
+      const r1 = 8 + Math.sqrt(state.m1) * 2;
+      ctx.fillStyle = '#38bdf8';
+      ctx.shadowColor = '#38bdf8';
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.arc(pos.x1, pos.y1, r1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 5. Draw Bob 2
+      const r2 = 8 + Math.sqrt(state.m2) * 2;
+      ctx.fillStyle = '#f43f5e';
+      ctx.shadowColor = '#f43f5e';
+      ctx.shadowBlur = 15;
+      ctx.beginPath();
+      ctx.arc(pos.x2, pos.y2, r2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Reset Shadows
+      ctx.shadowBlur = 0;
+    }
+
+    // --- Main Simulation Loop ---
+    let lastTime = performance.now();
+
+    function loop(currentTime) {
+      const elapsed = Math.min((currentTime - lastTime) / 1000, 0.05); // cap delta
+      lastTime = currentTime;
+
+      if (state.isRunning && !draggedBob) {
+        // Multi-substepping for numerical stability
+        const substeps = 10;
+        const dt = (elapsed * state.speed) / substeps;
+
+        for (let i = 0; i < substeps; i++) {
+          rk4Step(dt);
+        }
+
+        // Update Trail
+        const pos = getPositions();
+        trail.push({ x: pos.x2, y: pos.y2 });
+        if (trail.length > state.maxTrailLength) {
+          trail.shift();
+        }
+      }
+
+      render();
+      updateHUD();
+      requestAnimationFrame(loop);
+    }
+
+    // --- UI Synchronizers ---
+    const keVal = document.getElementById('ke-val');
+    const peVal = document.getElementById('pe-val');
+    const eVal = document.getElementById('e-val');
+    const driftVal = document.getElementById('drift-val');
+    const barKE = document.getElementById('bar-ke');
+    const barPE = document.getElementById('bar-pe');
+
+    function updateHUD() {
+      const energy = calculateEnergy();
+      if (state.initialEnergy === null) {
+        state.initialEnergy = energy.total;
+      }
+
+      const drift = state.initialEnergy !== 0 
+        ? Math.abs((energy.total - state.initialEnergy) / state.initialEnergy) * 100 
+        : 0;
+
+      keVal.textContent = `${Math.max(0, energy.ke).toFixed(2)} J`;
+      peVal.textContent = `${energy.pe.toFixed(2)} J`;
+      eVal.textContent = `${energy.total.toFixed(2)} J`;
+      driftVal.textContent = `${drift.toFixed(3)}%`;
+
+      // Visual Energy Ratio Bar
+      const totalSpan = Math.abs(energy.ke) + Math.abs(energy.pe);
+      if (totalSpan > 0) {
+        const kePct = (Math.max(0, energy.ke) / totalSpan) * 100;
+        barKE.style.width = `${kePct}%`;
+        barPE.style.width = `${100 - kePct}%`;
+      }
+    }
+
+    function updateUIElements() {
+      document.getElementById('theta1-input').value = Math.round((state.theta1 * 180) / Math.PI);
+      document.getElementById('theta2-input').value = Math.round((state.theta2 * 180) / Math.PI);
+      document.getElementById('theta1-display').textContent = `${Math.round((state.theta1 * 180) / Math.PI)}°`;
+      document.getElementById('theta2-display').textContent = `${Math.round((state.theta2 * 180) / Math.PI)}°`;
+    }
+
+    // --- Event Listeners & Controls ---
+    const playPauseBtn = document.getElementById('playPauseBtn');
+    playPauseBtn.addEventListener('click', () => {
+      state.isRunning = !state.isRunning;
+      playPauseBtn.textContent = state.isRunning ? 'Pause' : 'Start';
+      playPauseBtn.classList.toggle('primary', !state.isRunning);
+      if (state.isRunning) {
+        state.initialEnergy = calculateEnergy().total;
+      }
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      state.omega1 = 0;
+      state.omega2 = 0;
+      state.theta1 = (parseInt(document.getElementById('theta1-input').value, 10) * Math.PI) / 180;
+      state.theta2 = (parseInt(document.getElementById('theta2-input').value, 10) * Math.PI) / 180;
+      state.initialEnergy = calculateEnergy().total;
+      trail = [];
+    });
+
+    document.getElementById('clearTrailBtn').addEventListener('click', () => {
+      trail = [];
+    });
+
+    // Parameter Sliders
+    function bindSlider(id, displayId, unit, callback) {
+      const input = document.getElementById(id);
+      const display = document.getElementById(displayId);
+      input.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        display.textContent = `${val}${unit}`;
+        callback(val);
+        state.initialEnergy = calculateEnergy().total;
+      });
+    }
+
+    bindSlider('l1-input', 'l1-display', ' px', (v) => state.l1 = v);
+    bindSlider('m1-input', 'm1-display', ' kg', (v) => state.m1 = v);
+    bindSlider('theta1-input', 'theta1-display', '°', (v) => {
+      state.theta1 = (v * Math.PI) / 180;
+      state.omega1 = 0;
+      trail = [];
+    });
+
+    bindSlider('l2-input', 'l2-display', ' px', (v) => state.l2 = v);
+    bindSlider('m2-input', 'm2-display', ' kg', (v) => state.m2 = v);
+    bindSlider('theta2-input', 'theta2-display', '°', (v) => {
+      state.theta2 = (v * Math.PI) / 180;
+      state.omega2 = 0;
+      trail = [];
+    });
+
+    bindSlider('g-input', 'g-display', ' m/s²', (v) => state.g = v * 100);
+    bindSlider('speed-input', 'speed-display', 'x', (v) => state.speed = v);
+    bindSlider('trail-input', 'trail-display', ' pts', (v) => state.maxTrailLength = v);
+
+    // Boot simulation loop
+    state.initialEnergy = calculateEnergy().total;
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
